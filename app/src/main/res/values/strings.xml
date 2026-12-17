@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">LYR Connect</string>
+    <string name="welcome_title">Welcome to LYR Connect</string>
+    <string name="welcome_subtitle">Discover products, apply for financing, and manage your transactions in one convenient place.</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="ai_assistant_name">LYR AI Assistant</string>
+    <string name="ai_welcome_message">Hello! I am LYR AI Assistant. I can help you explore products, compare cash or installment options, understand financing requirements, and check your application status.</string>
+    <string name="independent_notice">Independent proposal build for LYR Group of Companies, Philippines. Sample catalog and operational records are used for evaluation.</string>
+</resources>

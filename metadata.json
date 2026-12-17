@@ -1,0 +1,6 @@
+{
+  "name": "LYR Connect",
+  "description": "AI-powered retail and financing transaction management system for LYR Group of Companies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,472 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'detierjhon@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isSignedIn() && hasUserDoc() && userRole() == 'ADMIN');
+    }
+
+    function isEmployee() {
+      return isSignedIn() && hasUserDoc() && userRole() == 'EMPLOYEE';
+    }
+
+    function isAgent() {
+      return isSignedIn() && hasUserDoc() && userRole() == 'AGENT';
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.role in ['CUSTOMER', 'AGENT', 'EMPLOYEE', 'ADMIN'] &&
+             data.active is bool &&
+             data.termsAccepted is bool &&
+             (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 30)) &&
+             (!('username' in data) || (data.username is string && data.username.size() <= 50)) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 250)) &&
+             (!('birthDate' in data) || (data.birthDate is string && data.birthDate.size() <= 20)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBranch(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             data.address is string && data.address.size() >= 4 && data.address.size() <= 250 &&
+             data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProduct(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.category in ['Electronics', 'Appliances', 'Mobile Phones', 'Furniture', 'Other Products'] &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+             data.pricePhp is number && data.pricePhp > 0 && data.pricePhp <= 10000000 &&
+             data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 100000 &&
+             data.lowStockThreshold is int && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000 &&
+             data.financingEligible is bool &&
+             data.minDownPaymentPercent is int && data.minDownPaymentPercent >= 0 && data.minDownPaymentPercent <= 90 &&
+             data.maxTermMonths is int && data.maxTermMonths >= 0 && data.maxTermMonths <= 60 &&
+             data.imageKey is string && data.imageKey.size() <= 120 &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidApplication(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.referenceNumber is string && data.referenceNumber.size() >= 4 && data.referenceNumber.size() <= 40 &&
+             data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 100 &&
+             data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 150 &&
+             data.applicantPhone is string && data.applicantPhone.size() >= 5 && data.applicantPhone.size() <= 30 &&
+             data.applicantAddress is string && data.applicantAddress.size() >= 5 && data.applicantAddress.size() <= 250 &&
+             (!('applicantBirthDate' in data) || (data.applicantBirthDate is string && data.applicantBirthDate.size() <= 20)) &&
+             data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+             data.productPricePhp is number && data.productPricePhp > 0 &&
+             data.purchaseOption is string && data.purchaseOption.size() >= 2 && data.purchaseOption.size() <= 60 &&
+             data.downPaymentPhp is number && data.downPaymentPhp >= 0 &&
+             data.monthlyAmortizationPhp is number && data.monthlyAmortizationPhp >= 0 &&
+             data.termMonths is int && data.termMonths >= 0 && data.termMonths <= 60 &&
+             data.documentChecklist is list && data.documentChecklist.size() <= 10 &&
+             (data.documentChecklist.size() == 0 || data.documentChecklist[0] is string) &&
+             data.uploadedDocCount is int && data.uploadedDocCount >= 0 && data.uploadedDocCount <= 20 &&
+             data.status in ['Submitted', 'Under Review', 'Additional Requirements Needed', 'Approved', 'Rejected', 'Completed', 'Cancelled'] &&
+             data.latestRemarks is string && data.latestRemarks.size() <= 500 &&
+             data.assignedAgentId is string && data.assignedAgentId.size() <= 128 &&
+             data.assignedEmployeeId is string && data.assignedEmployeeId.size() <= 128 &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomerDocument(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.applicationId is string && data.applicationId.size() >= 1 && data.applicationId.size() <= 128 &&
+             data.docType is string && data.docType.size() >= 2 && data.docType.size() <= 80 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
+             (!('previewUri' in data) || (data.previewUri is string && data.previewUri.size() <= 500)) &&
+             data.verificationStatus in ['Pending', 'Verified', 'Incomplete'] &&
+             (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPaymentAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.applicationId is string && data.applicationId.size() >= 1 && data.applicationId.size() <= 128 &&
+             data.referenceNumber is string && data.referenceNumber.size() >= 4 && data.referenceNumber.size() <= 40 &&
+             data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+             data.totalAmountPhp is number && data.totalAmountPhp >= 0 &&
+             data.paidAmountPhp is number && data.paidAmountPhp >= 0 &&
+             data.remainingBalancePhp is number && data.remainingBalancePhp >= 0 &&
+             data.nextPaymentDate is string && data.nextPaymentDate.size() <= 40 &&
+             data.paymentScheduleLabel is string && data.paymentScheduleLabel.size() <= 60 &&
+             data.status in ['Active', 'Paid', 'Overdue'] &&
+             (!('recordedByUid' in data) || (data.recordedByUid is string && data.recordedByUid.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.applicationId is string && data.applicationId.size() >= 1 && data.applicationId.size() <= 128 &&
+             (!('paymentId' in data) || (data.paymentId is string && data.paymentId.size() <= 128)) &&
+             data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+             data.amountPhp is number && data.amountPhp > 0 &&
+             data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40 &&
+             data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 50 &&
+             data.processedByUid is string && data.processedByUid.size() >= 1 && data.processedByUid.size() <= 128 &&
+             (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 128)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 400 &&
+             data.category in ['Application', 'Payment', 'Announcement'] &&
+             data.read is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInquiry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 600 &&
+             data.status in ['Open', 'In Progress', 'Resolved'] &&
+             (!('assignedEmployeeId' in data) || (data.assignedEmployeeId is string && data.assignedEmployeeId.size() <= 128)) &&
+             (!('reply' in data) || (data.reply is string && data.reply.size() <= 600)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidActivityLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 30 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAgentTask(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.assignedRole in ['AGENT', 'EMPLOYEE'] &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+             data.relatedRef is string && data.relatedRef.size() <= 60 &&
+             data.dueDateLabel is string && data.dueDateLabel.size() <= 40 &&
+             data.completed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiConfig(data) {
+      return data.assistantEnabled is bool &&
+             data.primaryModel is string && data.primaryModel.size() >= 3 && data.primaryModel.size() <= 80 &&
+             data.fallbackModel is string && data.fallbackModel.size() >= 3 && data.fallbackModel.size() <= 80 &&
+             data.dailyRequestLimit is int && data.dailyRequestLimit >= 1 && data.dailyRequestLimit <= 100000 &&
+             data.totalRequests is int && data.totalRequests >= 0 &&
+             data.errorCount is int && data.errorCount >= 0 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'active', 'termsAccepted', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'email', 'mobileNumber', 'username', 'address', 'birthDate', 'role', 'branchId', 'active', 'termsAccepted', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       (incoming().role == 'CUSTOMER' || isBootstrappedAdmin());
+
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().active == existing().active &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobileNumber', 'username', 'address', 'birthDate', 'termsAccepted', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /documents/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isEmployee() || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+        allow create: if isValidId(userId) && isValidId(docId) &&
+                         isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().verificationStatus == 'Pending' &&
+                         incoming().keys().hasAll(['userId', 'applicationId', 'docType', 'fileName', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'applicationId', 'docType', 'fileName', 'mimeType', 'previewUri', 'verificationStatus', 'remarks', 'createdAt', 'updatedAt']) &&
+                         isValidCustomerDocument(incoming());
+        allow update: if isValidId(userId) && isValidId(docId) &&
+                         isValidCustomerDocument(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (isEmployee() || isAdmin());
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+        allow create: if isValidId(userId) && isValidId(notificationId) &&
+                         (isOwner(userId) || isEmployee() || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+                         isValidNotification(incoming());
+        allow update: if isValidId(userId) && isValidId(notificationId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (isAdmin() || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])));
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(branchId) && isAdmin() &&
+                       incoming().keys().hasAll(['name', 'city', 'address', 'phone', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'city', 'address', 'phone', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidBranch(incoming());
+      allow update: if isValidId(branchId) && isAdmin() &&
+                       isValidBranch(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(branchId) && isAdmin();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(productId) && isAdmin() &&
+                       incoming().keys().hasAll(['name', 'category', 'description', 'pricePhp', 'stockCount', 'lowStockThreshold', 'financingEligible', 'minDownPaymentPercent', 'maxTermMonths', 'imageKey', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'category', 'description', 'pricePhp', 'stockCount', 'lowStockThreshold', 'financingEligible', 'minDownPaymentPercent', 'maxTermMonths', 'imageKey', 'branchId', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidProduct(incoming());
+      allow update: if isValidId(productId) &&
+                       isValidProduct(incoming()) &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (isEmployee() && incoming().diff(existing()).affectedKeys().hasOnly(['stockCount', 'updatedAt']))
+                       );
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().assignedAgentId == request.auth.uid ||
+        existing().assignedEmployeeId == request.auth.uid ||
+        isEmployee() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().assignedAgentId == request.auth.uid ||
+        existing().assignedEmployeeId == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+
+      allow create: if isValidId(applicationId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Submitted' &&
+                       incoming().keys().hasAll(['userId', 'referenceNumber', 'applicantName', 'applicantEmail', 'applicantPhone', 'applicantAddress', 'productId', 'productName', 'productPricePhp', 'purchaseOption', 'downPaymentPhp', 'monthlyAmortizationPhp', 'termMonths', 'documentChecklist', 'uploadedDocCount', 'status', 'latestRemarks', 'assignedAgentId', 'assignedEmployeeId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'referenceNumber', 'applicantName', 'applicantEmail', 'applicantPhone', 'applicantAddress', 'applicantBirthDate', 'productId', 'productName', 'productPricePhp', 'purchaseOption', 'downPaymentPhp', 'monthlyAmortizationPhp', 'termMonths', 'documentChecklist', 'uploadedDocCount', 'status', 'latestRemarks', 'assignedAgentId', 'assignedEmployeeId', 'branchId', 'createdAt', 'updatedAt']) &&
+                       isValidApplication(incoming());
+
+      allow update: if isValidId(applicationId) &&
+                       isSignedIn() &&
+                       isValidApplication(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (
+                           !(existing().status in ['Completed', 'Rejected', 'Cancelled']) &&
+                           (
+                             // Customer action: cancel or attach additional documents
+                             (existing().userId == request.auth.uid &&
+                              ((incoming().status == 'Cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'latestRemarks', 'updatedAt'])) ||
+                               (incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['uploadedDocCount', 'documentChecklist', 'updatedAt'])))) ||
+                             // Assigned Agent action: update remarks/docs without changing approval status
+                             (isAgent() && existing().assignedAgentId == request.auth.uid &&
+                              incoming().status == existing().status &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['uploadedDocCount', 'documentChecklist', 'latestRemarks', 'updatedAt'])) ||
+                             // Employee action: review, request documents, approve, reject, complete
+                             (isEmployee() && (existing().assignedEmployeeId == request.auth.uid || existing().assignedEmployeeId == '') &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'latestRemarks', 'assignedEmployeeId', 'updatedAt']))
+                           )
+                         )
+                       );
+
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isEmployee() || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().recordedByUid == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+      allow create: if isValidId(paymentId) && (isEmployee() || isAdmin()) &&
+                       incoming().keys().hasAll(['userId', 'applicationId', 'referenceNumber', 'productName', 'totalAmountPhp', 'paidAmountPhp', 'remainingBalancePhp', 'nextPaymentDate', 'paymentScheduleLabel', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'applicationId', 'referenceNumber', 'productName', 'totalAmountPhp', 'paidAmountPhp', 'remainingBalancePhp', 'nextPaymentDate', 'paymentScheduleLabel', 'status', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+                       isValidPaymentAccount(incoming());
+      allow update: if isValidId(paymentId) && (isEmployee() || isAdmin()) &&
+                       isValidPaymentAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['paidAmountPhp', 'remainingBalancePhp', 'nextPaymentDate', 'status', 'recordedByUid', 'updatedAt']);
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().agentId == request.auth.uid ||
+        existing().processedByUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().agentId == request.auth.uid ||
+        existing().processedByUid == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+      allow create: if isValidId(transactionId) && (isEmployee() || isAdmin()) &&
+                       incoming().processedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'applicationId', 'productName', 'amountPhp', 'paymentMethod', 'receiptNumber', 'processedByUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'applicationId', 'paymentId', 'productName', 'amountPhp', 'paymentMethod', 'receiptNumber', 'processedByUid', 'agentId', 'branchId', 'createdAt']) &&
+                       isValidTransaction(incoming());
+      allow update: if false;
+      allow delete: if isValidId(transactionId) && isAdmin();
+    }
+
+    match /customer_inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isEmployee() || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        existing().assignedEmployeeId == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+      allow create: if isValidId(inquiryId) && isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Open' &&
+                       incoming().keys().hasAll(['userId', 'customerName', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'customerName', 'subject', 'message', 'status', 'assignedEmployeeId', 'reply', 'createdAt', 'updatedAt']) &&
+                       isValidInquiry(incoming());
+      allow update: if isValidId(inquiryId) && (isEmployee() || isAdmin()) &&
+                       isValidInquiry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().actorUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().actorUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(logId) && isSignedIn() &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+                       isValidActivityLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /agent_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(taskId) && isSignedIn() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'assignedRole', 'title', 'relatedRef', 'dueDateLabel', 'completed', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'assignedRole', 'title', 'relatedRef', 'dueDateLabel', 'completed', 'createdAt', 'updatedAt']) &&
+                       isValidAgentTask(incoming());
+      allow update: if isValidId(taskId) && isSignedIn() &&
+                       isValidAgentTask(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (existing().ownerUid == request.auth.uid || isAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'relatedRef', 'dueDateLabel', 'completed', 'updatedAt']);
+      allow delete: if isValidId(taskId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(configId) && isAdmin() && isValidAiConfig(incoming());
+      allow update: if isValidId(configId) && isValidAiConfig(incoming()) && (
+        isAdmin() ||
+        (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['totalRequests', 'errorCount', 'updatedAt']))
+      );
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+  }
+}

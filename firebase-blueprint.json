@@ -1,0 +1,279 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and role profile for LYR Connect.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "User full name" },
+        "email": { "type": "string", "description": "User email address" },
+        "mobileNumber": { "type": "string", "description": "Philippine mobile number" },
+        "username": { "type": "string", "description": "Optional username" },
+        "address": { "type": "string", "description": "Home or delivery address" },
+        "birthDate": { "type": "string", "description": "Optional birth date YYYY-MM-DD" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "AGENT", "EMPLOYEE", "ADMIN"] },
+        "branchId": { "type": "string", "description": "Assigned branch ID" },
+        "active": { "type": "boolean", "description": "Whether account is active" },
+        "termsAccepted": { "type": "boolean", "description": "Whether user accepted Terms and Privacy Policy" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "fullName", "email", "role", "active", "termsAccepted", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "LYR Group retail and financing branch location.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "city", "address", "phone", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Retail product available for cash purchase or installment financing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["Electronics", "Appliances", "Mobile Phones", "Furniture", "Other Products"] },
+        "description": { "type": "string" },
+        "pricePhp": { "type": "number" },
+        "stockCount": { "type": "integer" },
+        "lowStockThreshold": { "type": "integer" },
+        "financingEligible": { "type": "boolean" },
+        "minDownPaymentPercent": { "type": "integer" },
+        "maxTermMonths": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "branchId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "description", "pricePhp", "stockCount", "lowStockThreshold", "financingEligible", "minDownPaymentPercent", "maxTermMonths", "imageKey", "active", "createdAt", "updatedAt"]
+    },
+    "FinancingApplication": {
+      "title": "FinancingApplication",
+      "description": "5-step digital purchase and financing application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "applicantEmail": { "type": "string" },
+        "applicantPhone": { "type": "string" },
+        "applicantAddress": { "type": "string" },
+        "applicantBirthDate": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "productPricePhp": { "type": "number" },
+        "purchaseOption": { "type": "string" },
+        "downPaymentPhp": { "type": "number" },
+        "monthlyAmortizationPhp": { "type": "number" },
+        "termMonths": { "type": "integer" },
+        "documentChecklist": { "type": "array" },
+        "uploadedDocCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Submitted", "Under Review", "Additional Requirements Needed", "Approved", "Rejected", "Completed", "Cancelled"] },
+        "latestRemarks": { "type": "string" },
+        "assignedAgentId": { "type": "string" },
+        "assignedEmployeeId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "referenceNumber", "applicantName", "applicantEmail", "applicantPhone", "applicantAddress", "productId", "productName", "productPricePhp", "purchaseOption", "downPaymentPhp", "monthlyAmortizationPhp", "termMonths", "documentChecklist", "uploadedDocCount", "status", "latestRemarks", "assignedAgentId", "assignedEmployeeId", "createdAt", "updatedAt"]
+    },
+    "CustomerDocument": {
+      "title": "CustomerDocument",
+      "description": "Uploaded requirement metadata for a customer's financing application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "applicationId": { "type": "string" },
+        "docType": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "previewUri": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["Pending", "Verified", "Incomplete"] },
+        "remarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "docType", "fileName", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "PaymentAccount": {
+      "title": "PaymentAccount",
+      "description": "Customer financing payment schedule and balance tracker.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "applicationId": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "productName": { "type": "string" },
+        "totalAmountPhp": { "type": "number" },
+        "paidAmountPhp": { "type": "number" },
+        "remainingBalancePhp": { "type": "number" },
+        "nextPaymentDate": { "type": "string" },
+        "paymentScheduleLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["Active", "Paid", "Overdue"] },
+        "recordedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "referenceNumber", "productName", "totalAmountPhp", "paidAmountPhp", "remainingBalancePhp", "nextPaymentDate", "paymentScheduleLabel", "status", "createdAt", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Recorded retail or installment payment transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "applicationId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "productName": { "type": "string" },
+        "amountPhp": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "processedByUid": { "type": "string" },
+        "agentId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "productName", "amountPhp", "paymentMethod", "receiptNumber", "processedByUid", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User notification for application updates, payment reminders, and announcements.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["Application", "Payment", "Announcement"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "read", "createdAt", "updatedAt"]
+    },
+    "CustomerInquiry": {
+      "title": "CustomerInquiry",
+      "description": "Customer inquiry routed to branch employees.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved"] },
+        "assignedEmployeeId": { "type": "string" },
+        "reply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerName", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log for staff actions and AI usage.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "AgentTask": {
+      "title": "AgentTask",
+      "description": "Follow-up task or operational reminder for an Agent or Employee.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "assignedRole": { "type": "string", "enum": ["AGENT", "EMPLOYEE"] },
+        "title": { "type": "string" },
+        "relatedRef": { "type": "string" },
+        "dueDateLabel": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "assignedRole", "title", "relatedRef", "dueDateLabel", "completed", "createdAt", "updatedAt"]
+    },
+    "AiConfig": {
+      "title": "AiConfig",
+      "description": "Administrator configuration and usage telemetry for LYR AI Assistant.",
+      "type": "object",
+      "properties": {
+        "assistantEnabled": { "type": "boolean" },
+        "primaryModel": { "type": "string" },
+        "fallbackModel": { "type": "string" },
+        "dailyRequestLimit": { "type": "integer" },
+        "totalRequests": { "type": "integer" },
+        "errorCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assistantEnabled", "primaryModel", "fallbackModel", "dailyRequestLimit", "totalRequests", "errorCount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles isolated by userId with strict role escalation protection."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/CustomerDocument" },
+      "description": "Customer uploaded application documents."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Customer and staff notifications."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Company retail and financing branches."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Retail product catalog and stock availability."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/FinancingApplication" },
+      "description": "Digital purchase and financing applications."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentAccount" },
+      "description": "Customer installment payment schedules and balances."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Recorded retail and installment payment transactions."
+    },
+    "/customer_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/CustomerInquiry" },
+      "description": "Customer support inquiries handled by employees."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Operational audit logs and AI usage tracking."
+    },
+    "/agent_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AgentTask" },
+      "description": "Agent and employee follow-up tasks."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AiConfig" },
+      "description": "System and AI assistant configuration."
+    }
+  }
+}
