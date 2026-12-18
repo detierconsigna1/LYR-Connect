@@ -16,3 +16,5 @@ TROUBLESHOOTING
 - Incompatible Android version: LYR Connect requires Android 7.0 (Nougat / API 24) or higher.
 - Application crashes or sign-in errors: Verify Google Play Services is updated and your device has an active internet connection.
 - Login problems: Ensure you are signing in with a valid Google account on the device. Administrator, Employee, and Agent roles must be assigned by an authorized Administrator.
+- LYR AI Assistant requires a Gemini API key: Configure GEMINI_API_KEY in the AI Studio Secrets panel and rebuild the APK before installing on a device. Do not share APKs containing a real API key publicly.
+

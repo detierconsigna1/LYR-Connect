@@ -3,6 +3,10 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.GeminiApiClient
+import com.example.data.GeminiApiException
+import com.example.data.GeminiChatTurn
 import com.example.data.LyrRepository
 import com.example.model.AiConfig
 import com.example.model.FinancingApplication
@@ -10,17 +14,6 @@ import com.example.model.PaymentAccount
 import com.example.model.Product
 import com.example.model.UserProfile
 import com.example.model.formatPhp
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.net.SocketTimeoutException
 
 data class AiChatMessage(
     val id: String,
@@ -45,14 +39,14 @@ class AiAssistantViewModel(
 
     private companion object {
         const val TAG = "LyrAiVM"
+        const val PRIMARY_MODEL = "gemini-4-hydrogen"
+        const val PRIMARY_THINKING_LEVEL = "LOW"
+        const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+        const val FALLBACK_THINKING_LEVEL = "MINIMAL"
         const val PRIMARY_TIMEOUT_MS = 25_000L
         const val FALLBACK_TIMEOUT_MS = 35_000L
-        val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-        val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-        val TRANSIENT_PHRASES = listOf(
-            "unavailable", "overloaded", "high demand", "resource exhausted",
-            "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded"
-        )
+        const val PLACEHOLDER_API_KEY = "MY_GEMINI_API_KEY"
+        val TRANSIENT_STATUS_CODES = setOf(429, 503, 504)
     }
 
     private val _messages = MutableStateFlow(
@@ -84,51 +78,53 @@ class AiAssistantViewModel(
         5. Explain LYR Connect workflows clearly: registration uses Google Sign-In, digital financing takes 5 steps (Personal Info -> Product -> Required Documents -> Review -> Submit), and status starts as Submitted.
     """.trimIndent()
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            },
-            systemInstruction = content { text(systemPromptText) }
-        )
-
-    private val primaryModel: GenerativeModel by lazy {
-        createModel("gemini-4-hydrogen", ThinkingLevel.LOW)
-    }
-
-    private val fallbackModel: GenerativeModel by lazy {
-        createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
-    }
-
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
-        if (e is ServerException) {
-            val msg = e.message.orEmpty().lowercase()
-            if ("app check" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
-                TRANSIENT_PHRASES.any { it in msg }
+    private fun isTransientFailure(e: Exception): Boolean {
+        if (e is SocketTimeoutException) return true
+        if (e is GeminiApiException) {
+            return e.statusCode in TRANSIENT_STATUS_CODES
         }
         return false
     }
 
-    private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {
+    private suspend fun runWithFallback(
+        apiKey: String,
+        history: List<GeminiChatTurn>,
+        prompt: String,
+        onPartialText: (String) -> Unit,
+    ): String {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) {
+                GeminiApiClient.streamChatCompletion(
+                    apiKey = apiKey,
+                    modelName = PRIMARY_MODEL,
+                    thinkingLevel = PRIMARY_THINKING_LEVEL,
+                    systemInstruction = systemPromptText,
+                    history = history,
+                    userPrompt = prompt,
+                    onPartialText = onPartialText,
+                )
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out; failing over to flash-lite", e)
+            Log.w(TAG, "Primary model timed out; failing over to $FALLBACK_MODEL", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model transient error; failing over to flash-lite", e)
+            if (!isTransientFailure(e)) throw e
+            Log.w(TAG, "Primary model transient error; failing over to $FALLBACK_MODEL", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+
+        return withTimeout(FALLBACK_TIMEOUT_MS) {
+            GeminiApiClient.streamChatCompletion(
+                apiKey = apiKey,
+                modelName = FALLBACK_MODEL,
+                thinkingLevel = FALLBACK_THINKING_LEVEL,
+                systemInstruction = systemPromptText,
+                history = history,
+                userPrompt = prompt,
+                onPartialText = onPartialText,
+            )
+        }
     }
 
     fun sendMessage(
@@ -151,6 +147,14 @@ class AiAssistantViewModel(
             return
         }
 
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty() || apiKey == PLACEHOLDER_API_KEY) {
+            val missingMsg = "Gemini API key is missing. Add GEMINI_API_KEY in the Secrets panel in AI Studio and rebuild the app."
+            Log.e(TAG, "GEMINI_API_KEY is missing or still set to placeholder.")
+            _errorBanner.value = missingMsg
+            return
+        }
+
         _errorBanner.value = null
         val userMsg = AiChatMessage(id = "u_${System.currentTimeMillis()}", isFromUser = true, text = trimmed)
         val assistantMsgId = "a_${System.currentTimeMillis() + 1}"
@@ -161,12 +165,21 @@ class AiAssistantViewModel(
             isStreaming = true,
         )
 
-        val historySnapshot = _messages.value
-            .filter { it.id != "welcome" && !it.isError && it.text.isNotBlank() }
-            .takeLast(10)
-            .map { msg ->
-                content(if (msg.isFromUser) "user" else "model") { text(msg.text) }
+        val validMessages = _messages.value.filter { it.id != "welcome" }
+        val pairedHistory = mutableListOf<GeminiChatTurn>()
+        var idx = 0
+        while (idx + 1 < validMessages.size) {
+            val u = validMessages[idx]
+            val m = validMessages[idx + 1]
+            if (u.isFromUser && !m.isFromUser && !m.isError && u.text.isNotBlank() && m.text.isNotBlank()) {
+                pairedHistory.add(GeminiChatTurn(role = "user", text = u.text))
+                pairedHistory.add(GeminiChatTurn(role = "model", text = m.text))
+                idx += 2
+            } else {
+                idx += 1
             }
+        }
+        val historySnapshot = pairedHistory.takeLast(10)
 
         _messages.value = _messages.value + userMsg + streamingPlaceholder
         _isGenerating.value = true
@@ -183,18 +196,14 @@ class AiAssistantViewModel(
 
         viewModelScope.launch {
             try {
-                val replyText = runWithFallback { model ->
-                    val chat = model.startChat(history = historySnapshot)
-                    val buffer = StringBuilder()
-                    chat.sendMessageStream(augmentedPrompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            buffer.append(delta)
-                            updateAssistantMessage(assistantMsgId, buffer.toString(), isStreaming = true)
-                        }
-                    }
-                    buffer.toString()
-                }
+                val replyText = runWithFallback(
+                    apiKey = apiKey,
+                    history = historySnapshot,
+                    prompt = augmentedPrompt,
+                    onPartialText = { accumulated ->
+                        updateAssistantMessage(assistantMsgId, accumulated, isStreaming = true)
+                    },
+                )
 
                 if (replyText.isNotBlank()) {
                     updateAssistantMessage(assistantMsgId, replyText, isStreaming = false)
@@ -209,10 +218,21 @@ class AiAssistantViewModel(
                 repository.recordAiTelemetry(success = false)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: GeminiApiException) {
+                Log.e(TAG, "Gemini API error (${e.statusCode}): ${e.message}", e)
+                val friendlyMsg = when {
+                    e.statusCode == 400 && "api key" in e.message.lowercase() ->
+                        "AI Service Error: Invalid Gemini API key. Verify GEMINI_API_KEY in the Secrets panel in AI Studio and rebuild."
+                    e.statusCode == 403 ->
+                        "AI Service Error (403): ${e.message}"
+                    else -> "AI Service Error (${e.statusCode}): ${e.message}"
+                }
+                markAssistantError(assistantMsgId, friendlyMsg)
+                repository.recordAiTelemetry(success = false)
             } catch (e: Exception) {
                 Log.e(TAG, "AI Assistant generation failed", e)
-                val msg = e.localizedMessage ?: "Unable to connect to LYR AI Assistant."
-                markAssistantError(assistantMsgId, "AI Service Error: $msg")
+                val rawMsg = e.localizedMessage ?: "Unable to connect to LYR AI Assistant."
+                markAssistantError(assistantMsgId, "AI Service Error: $rawMsg")
                 repository.recordAiTelemetry(success = false)
             } finally {
                 _isGenerating.value = false

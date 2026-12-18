@@ -40,7 +40,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.core.ThemePreferences
-import com.example.core.configureAppCheck
 import com.example.data.LyrRepository
 import com.example.model.AiConfig
 import com.example.model.Product
@@ -67,9 +66,6 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Step 1: Configure Firebase App Check with launch Intent before UI or ViewModels
-        configureAppCheck(this, intent)
 
         enableEdgeToEdge()
         setContent {
@@ -150,25 +146,16 @@ private fun AuthenticatedRoot(
                 val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing" }
                 val dbId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
-                AiAssistantViewModel(LyrRepository(db))
+                AiAssistantViewModel(repository = LyrRepository(db))
             }
         }
     )
 
-    LaunchedEffect(currentUserId, registrationDraft) {
+    LaunchedEffect(currentUserId) {
+        mainViewModel.initializeSession(firebaseUser, registrationDraft)
         if (registrationDraft != null) {
-            val db = FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
-            LyrRepository(db).ensureUserProfile(
-                firebaseUser = firebaseUser,
-                fullNameOverride = registrationDraft.fullName,
-                mobileNumber = registrationDraft.mobileNumber,
-                username = registrationDraft.username,
-                address = registrationDraft.address,
-                termsAccepted = registrationDraft.termsAccepted,
-            )
             onClearDraft()
         }
-        mainViewModel.initializeSession(firebaseUser)
     }
 
     val profileState by mainViewModel.userProfile.collectAsStateWithLifecycle()
@@ -272,8 +259,8 @@ private fun AuthenticatedRoot(
                         aiViewModel = aiViewModel,
                         profile = profile,
                         products = products,
-                        applications = myApps,
-                        payments = myPayments,
+                        applications = if (effectiveRole == UserRole.ADMIN) staffApps else myApps,
+                        payments = if (effectiveRole == UserRole.ADMIN) staffPayments else myPayments,
                         aiConfig = aiConfig,
                         onBack = { showAiScreen = false },
                     )

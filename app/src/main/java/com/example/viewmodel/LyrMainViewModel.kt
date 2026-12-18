@@ -20,6 +20,7 @@ import com.example.model.TransactionRecord
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.example.ui.auth.RegistrationDraft
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -136,10 +137,10 @@ class LyrMainViewModel(
     val staffPayments: StateFlow<UiState<List<PaymentAccount>>> =
         userProfile.flatMapLatest { state ->
             val profile = (state as? UiState.Success)?.data
-            if (profile?.parsedRole == UserRole.ADMIN) {
-                repository.observeAllPayments()
-            } else {
-                flowOf(emptyList())
+            when (profile?.parsedRole) {
+                UserRole.ADMIN -> repository.observeAllPayments()
+                UserRole.EMPLOYEE -> repository.observeEmployeePayments(currentUserId)
+                else -> flowOf(emptyList())
             }
         }.toUiStateFlow("staff payments")
 
@@ -157,10 +158,10 @@ class LyrMainViewModel(
     val staffInquiries: StateFlow<UiState<List<CustomerInquiry>>> =
         userProfile.flatMapLatest { state ->
             val profile = (state as? UiState.Success)?.data
-            if (profile?.parsedRole == UserRole.ADMIN) {
-                repository.observeAllInquiries()
-            } else {
-                flowOf(emptyList())
+            when (profile?.parsedRole) {
+                UserRole.ADMIN -> repository.observeAllInquiries()
+                UserRole.EMPLOYEE -> repository.observeEmployeeInquiries(currentUserId)
+                else -> flowOf(emptyList())
             }
         }.toUiStateFlow("staff inquiries")
 
@@ -177,9 +178,23 @@ class LyrMainViewModel(
             }
         }.toUiStateFlow("activity logs")
 
-    fun initializeSession(firebaseUser: FirebaseUser) {
+    private var hasInitializedSession = false
+
+    fun initializeSession(
+        firebaseUser: FirebaseUser,
+        registrationDraft: RegistrationDraft? = null,
+    ) {
+        if (hasInitializedSession) return
+        hasInitializedSession = true
         viewModelScope.launch {
-            repository.ensureUserProfile(firebaseUser)
+            repository.ensureUserProfile(
+                firebaseUser = firebaseUser,
+                fullNameOverride = registrationDraft?.fullName,
+                mobileNumber = registrationDraft?.mobileNumber.orEmpty(),
+                username = registrationDraft?.username.orEmpty(),
+                address = registrationDraft?.address.orEmpty(),
+                termsAccepted = registrationDraft?.termsAccepted ?: true,
+            )
             repository.seedCatalogIfAdmin(firebaseUser)
         }
     }

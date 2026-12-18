@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
@@ -41,6 +43,9 @@ class LyrRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
+    private val sessionSeedMutex = Mutex()
+    private val profileEnsureMutex = Mutex()
+
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -85,9 +90,9 @@ class LyrRepository(
         address: String = "",
         birthDate: String = "",
         termsAccepted: Boolean = true,
-    ): Result<UserProfile> {
+    ): Result<UserProfile> = profileEnsureMutex.withLock {
         val path = "users/${firebaseUser.uid}"
-        return try {
+        return@withLock try {
             val docRef = db.collection("users").document(firebaseUser.uid)
             val existing = docRef.get().await()
             if (existing.exists()) {
@@ -95,7 +100,7 @@ class LyrRepository(
                     UserProfile::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 ) ?: UserProfile(id = firebaseUser.uid, userId = firebaseUser.uid)
-                return Result.success(profile)
+                return@withLock Result.success(profile)
             }
 
             val isBootstrappedAdmin =
@@ -421,64 +426,79 @@ class LyrRepository(
     suspend fun seedCatalogIfAdmin(user: FirebaseUser) {
         val isAdmin = user.email.equals("detierjhon@gmail.com", ignoreCase = true) && user.isEmailVerified
         if (!isAdmin) return
-        try {
-            val existingBranches = db.collection("branches").limit(1).get().await()
-            if (existingBranches.isEmpty) {
-                sampleBranches().forEach { branch ->
-                    db.collection("branches").document(branch.id).set(
+        sessionSeedMutex.withLock {
+            var currentPath = "branches"
+            try {
+                val existingBranches = db.collection("branches").limit(1).get().await()
+                if (existingBranches.isEmpty) {
+                    sampleBranches().forEach { branch ->
+                        currentPath = "branches/${branch.id}"
+                        val branchRef = db.collection("branches").document(branch.id)
+                        if (!branchRef.get().await().exists()) {
+                            branchRef.set(
+                                mapOf(
+                                    "name" to branch.name,
+                                    "city" to branch.city,
+                                    "address" to branch.address,
+                                    "phone" to branch.phone,
+                                    "active" to true,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                )
+                            ).await()
+                        }
+                    }
+                }
+
+                currentPath = "products"
+                val existingProducts = db.collection("products").limit(1).get().await()
+                if (existingProducts.isEmpty) {
+                    sampleProducts().forEach { product ->
+                        currentPath = "products/${product.id}"
+                        val productRef = db.collection("products").document(product.id)
+                        if (!productRef.get().await().exists()) {
+                            productRef.set(
+                                mapOf(
+                                    "name" to product.name,
+                                    "category" to product.category,
+                                    "description" to product.description,
+                                    "pricePhp" to product.pricePhp,
+                                    "stockCount" to product.stockCount,
+                                    "lowStockThreshold" to product.lowStockThreshold,
+                                    "financingEligible" to product.financingEligible,
+                                    "minDownPaymentPercent" to product.minDownPaymentPercent,
+                                    "maxTermMonths" to product.maxTermMonths,
+                                    "imageKey" to product.imageKey,
+                                    "branchId" to product.branchId,
+                                    "active" to true,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                )
+                            ).await()
+                        }
+                    }
+                }
+
+                currentPath = "app_config/ai_assistant"
+                val aiConfigRef = db.collection("app_config").document("ai_assistant")
+                if (!aiConfigRef.get().await().exists()) {
+                    aiConfigRef.set(
                         mapOf(
-                            "name" to branch.name,
-                            "city" to branch.city,
-                            "address" to branch.address,
-                            "phone" to branch.phone,
-                            "active" to true,
-                            "createdAt" to FieldValue.serverTimestamp(),
+                            "assistantEnabled" to true,
+                            "primaryModel" to "gemini-4-hydrogen",
+                            "fallbackModel" to "gemini-3.5-flash-lite",
+                            "dailyRequestLimit" to 100L,
+                            "totalRequests" to 0L,
+                            "errorCount" to 0L,
                             "updatedAt" to FieldValue.serverTimestamp(),
                         )
                     ).await()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.WRITE, currentPath)
             }
-            val existingProducts = db.collection("products").limit(1).get().await()
-            if (existingProducts.isEmpty) {
-                sampleProducts().forEach { product ->
-                    db.collection("products").document(product.id).set(
-                        mapOf(
-                            "name" to product.name,
-                            "category" to product.category,
-                            "description" to product.description,
-                            "pricePhp" to product.pricePhp,
-                            "stockCount" to product.stockCount,
-                            "lowStockThreshold" to product.lowStockThreshold,
-                            "financingEligible" to product.financingEligible,
-                            "minDownPaymentPercent" to product.minDownPaymentPercent,
-                            "maxTermMonths" to product.maxTermMonths,
-                            "imageKey" to product.imageKey,
-                            "branchId" to product.branchId,
-                            "active" to true,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp(),
-                        )
-                    ).await()
-                }
-            }
-            val aiConfigRef = db.collection("app_config").document("ai_assistant")
-            if (!aiConfigRef.get().await().exists()) {
-                aiConfigRef.set(
-                    mapOf(
-                        "assistantEnabled" to true,
-                        "primaryModel" to "gemini-4-hydrogen",
-                        "fallbackModel" to "gemini-3.5-flash-lite",
-                        "dailyRequestLimit" to 100L,
-                        "totalRequests" to 0L,
-                        "errorCount" to 0L,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "seed")
         }
     }
 
@@ -733,15 +753,10 @@ class LyrRepository(
                 )
             ).await()
 
-            // If approved, automatically create an active PaymentAccount if none exists yet
+            // If approved, automatically create an active PaymentAccount using deterministic ID
             if (newStatus == ApplicationStatus.APPROVED) {
-                val existingPayment = db.collection("payments")
-                    .whereEqualTo("applicationId", application.id)
-                    .limit(1)
-                    .get()
-                    .await()
-                if (existingPayment.isEmpty) {
-                    val payRef = db.collection("payments").document()
+                val payRef = db.collection("payments").document("pay_${application.id}")
+                if (!payRef.get().await().exists()) {
                     payRef.set(
                         mapOf(
                             "userId" to application.userId,
@@ -820,6 +835,20 @@ class LyrRepository(
         emitAll(
             db.collection("payments")
                 .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt }
+                }
+                .logFirestoreErrors(OperationType.LIST, "payments", uid)
+        )
+    }
+
+    fun observeEmployeePayments(employeeId: String): Flow<List<PaymentAccount>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("payments")
+                .whereEqualTo("recordedByUid", employeeId)
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(PaymentAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -1030,6 +1059,20 @@ class LyrRepository(
         emitAll(
             db.collection("customer_inquiries")
                 .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CustomerInquiry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt }
+                }
+                .logFirestoreErrors(OperationType.LIST, "customer_inquiries", uid)
+        )
+    }
+
+    fun observeEmployeeInquiries(employeeId: String): Flow<List<CustomerInquiry>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("customer_inquiries")
+                .whereEqualTo("assignedEmployeeId", employeeId)
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(CustomerInquiry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
